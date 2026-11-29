@@ -43,6 +43,8 @@ interface Line {
 
 const INVOICE_MARKERS = ['tax invoice', 'invoice', 'bill of supply']
 const MARGIN = 5
+/** Meesho: keep the TAX INVOICE bar plus a sliver of the next box (pt below the heading text) */
+const MEESHO_EXTRA_BELOW_HEADING = 22
 export const UNKNOWN = 'UNKNOWN'
 
 export async function openPdf(file: File): Promise<{ bytes: Uint8Array; doc: pdfjs.PDFDocumentProxy }> {
@@ -188,10 +190,14 @@ export async function analysePage(
   const lines = toLines(items)
 
   let cutY: number | null = null
+  let headBottom = 0
   for (const l of lines) {
     const t = l.text.toLowerCase()
     if (l.top > H * 0.2 && INVOICE_MARKERS.some((m) => t.startsWith(m))) {
-      cutY = cutY === null ? l.top : Math.min(cutY, l.top)
+      if (cutY === null || l.top < cutY) {
+        cutY = l.top
+        headBottom = l.bottom
+      }
     }
   }
 
@@ -200,6 +206,10 @@ export async function analysePage(
   if (cutY !== null) {
     labelLines = lines.filter((l) => l.bottom <= cutY! + 1)
     crop = (await trimToInk(page, cutY, W)) ?? { x0: 0, y0: 0, x1: W, y1: cutY }
+    if (file.platform === 'meesho') {
+      // cut below the TAX INVOICE bar, like the original Meesho label
+      crop.y1 = Math.min(H, headBottom + MEESHO_EXTRA_BELOW_HEADING)
+    }
   }
   const labelText = labelLines.map((l) => l.text).join('\n')
   return {
